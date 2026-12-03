@@ -130,6 +130,16 @@ Swagger UI is available at `/swagger-ui.html` when running the server.
 
 ## 10. Setup and Execution
 
+### Netlify Analyst Workbench
+
+Netlify publishes the workbench at `/`. It calculates fixed-rate bullet and zero-coupon bond valuations in the browser using 34-digit decimal arithmetic and half-even rounding. It provides future cash flows and discounted present values, YTM and duration/convexity, exact yield-shock repricing, and independent demand analysis. The workbench uses periodic compounding, backward schedules anchored to maturity, and unadjusted payment dates, with no currency conversion or holiday calendars. The existing Java REST API and its PostgreSQL audit trail are not part of the Netlify deploy.
+
+Run `npm ci` and `npm run dev` to open the workbench locally, or `npm test` to check the calculation and CSV modules. The built-in example uses illustrative terms and a manually entered yield.
+
+For batch pricing, download the CSV template from the workbench. Supply dates as `YYYY-MM-DD`, use percentages rather than decimal rates (`4.8` for 4.8%), and choose frequency and day-count codes from the template and selectors. Compare aggregate prices only across bonds with the same currency and comparable face values. Files and results are processed in the browser and are not saved across reloads.
+
+There is no live quote feed. A session snapshot must include the source, version, UTC timestamp, origin, and yield. A selected snapshot is rejected if missing, future-dated, or older than 60 minutes; manual yields are explicitly labeled unverified.
+
 ### One-Command End-to-End Execution
 ```bash
 make run

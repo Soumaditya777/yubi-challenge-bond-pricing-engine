@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#101e2b">
+  <meta name="description" content="A fixed-income workbench for bond valuation, cash flows and yield risk.">
+  <title>Yubi Fixed Income · Analyst Workbench</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <a class="skip" href="#workspace">Skip to workspace</a>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-mark" data-icon="brand"></span><div><strong>yubi<span>.</span></strong><small>FIXED INCOME</small></div></div>
+      <div class="nav-label">WORKSPACE</div>
+      <nav aria-label="Workspace">
+        <a href="#valuation" data-view="valuation"><span data-icon="valuation"></span> Bond valuation</a>
+        <a href="#cashflows" data-view="cashflows"><span data-icon="cashflows"></span> Cash-flow schedule</a>
+        <a href="#risk" data-view="risk"><span data-icon="risk"></span> Risk &amp; scenarios</a>
+        <a href="#batch" data-view="batch"><span data-icon="batch"></span> Batch pricing</a>
+        <a href="#market" data-view="market"><span data-icon="market"></span> Market data</a>
+        <a href="#demand" data-view="demand"><span data-icon="demand"></span> Demand elasticity</a>
+      </nav>
+      <div class="sidebar-footer"><span class="footer-icon" data-icon="shield"></span><div><strong>Analyst workbench</strong><small>Local calculation session</small></div></div>
+    </aside>
+
+    <div class="desk">
+      <header class="topbar"><div class="breadcrumb"><span>Fixed Income</span><span data-icon="chevron"></span><strong id="breadcrumb">Bond valuation</strong></div><span class="session"><i></i> Browser workspace</span></header>
+      <main id="workspace" tabindex="-1">
+        <section id="valuation" class="view">
+          <div class="page-head"><div><div class="eyebrow"><span></span> FIXED INCOME WORKBENCH</div><h1>Bond valuation</h1><p>Price fixed-rate bonds, trace cash flows, and measure yield risk.</p></div><button id="load-example" class="button secondary" type="button"><span data-icon="reset"></span> Load example</button></div>
+          <div class="metrics" aria-live="polite">
+            <article class="metric featured"><div><span>Clean price</span><span class="metric-icon" data-icon="valuation"></span></div><strong id="clean-price">—</strong><small>Excluding accrued interest</small></article>
+            <article class="metric"><div><span>Dirty price</span><span class="metric-icon" data-icon="layers"></span></div><strong id="dirty-price">—</strong><small>Present value of future cash flows</small></article>
+            <article class="metric"><div><span>Accrued interest</span><span class="metric-icon" data-icon="clock"></span></div><strong id="accrued-interest">—</strong><small>Interest earned since last coupon</small></article>
+          </div>
+          <div class="valuation-grid">
+            <article class="panel terms">
+              <div class="panel-head"><span class="panel-icon" data-icon="sliders"></span><div><h2>Bond terms</h2><p>Set the instrument and pricing assumptions.</p></div></div>
+              <form id="bond-form" novalidate>
+                <div class="form-grid">
+                  <label>Face value<input name="faceValue" inputmode="decimal" required></label>
+                  <label>Coupon rate (%)<input name="couponRate" inputmode="decimal" required></label>
+                  <label>Issue date<input name="issueDate" type="date" required></label>
+                  <label>Maturity date<input name="maturityDate" type="date" required></label>
+                  <label>Payment frequency<select name="frequency"></select></label>
+                  <label>Day-count convention<select name="dayCount"></select></label>
+                  <label>Settlement date<input name="settlementDate" type="date" required></label>
+                  <label>Market yield (%)<input name="marketYield" inputmode="decimal" required></label>
+                  <label class="wide">Yield source<select name="source"><option value="manual">Manual input · unverified</option><option value="snapshot">Session market-data snapshot</option></select></label>
+                </div>
+                <div class="form-foot"><button class="button primary" type="submit"><span data-icon="valuation"></span> Calculate valuation</button><small>Prices rounded for display</small></div>
+                <p id="bond-message" class="message" role="status"></p>
+              </form>
+            </article>
+            <div class="analysis-stack">
+              <article class="panel chart-panel">
+                <div class="panel-head panel-spread"><div><h2>Price–yield curve</h2><p>Clean price across market yields</p></div><span class="tag" id="chart-badge">Base yield</span></div>
+                <div id="curve" class="curve" aria-live="off"></div>
+                <div class="chart-key"><span><i></i> Clean price</span><span><i></i> Base valuation</span><span>Market yield (%)</span></div>
+              </article>
+              <article class="panel quick-panel">
+                <div class="panel-head panel-spread"><div><h2>Yield shock preview</h2><p>Change in clean price relative to base</p></div><a class="text-link" href="#risk">View risk <span data-icon="arrow"></span></a></div>
+                <div class="shock-strip" id="quick-scenarios"></div>
+              </article>
+            </div>
+          </div>
+        </section>
+
+        <section id="cashflows" class="view" hidden>
+          <div class="page-head"><div><div class="eyebrow"><span></span> VALUATION BREAKDOWN</div><h1>Cash-flow schedule</h1><p>Trace the coupons, principal, and present value behind the dirty price.</p></div><button class="button secondary" id="export-flows" type="button"><span data-icon="download"></span> Export CSV</button></div>
+          <div class="panel table-panel"><div class="panel-head panel-spread"><div><h2>Future payments</h2><p id="flow-summary">Calculate a valuation to see the schedule.</p></div><span class="tag warm">Unadjusted payment dates</span></div><div class="table-scroll"><table><thead><tr><th scope="col">Payment date</th><th scope="col">Coupon</th><th scope="col">Principal</th><th scope="col">Total payment</th><th scope="col">Present value</th></tr></thead><tbody id="flow-rows"></tbody></table></div></div>
+        </section>
+
+        <section id="risk" class="view" hidden>
+          <div class="page-head"><div><div class="eyebrow"><span></span> SENSITIVITY ANALYSIS</div><h1>Risk &amp; scenarios</h1><p>Measure sensitivity and reprice the same cash flows at different yields.</p></div></div>
+          <div class="metrics risk-metrics"><article class="metric"><div>Macaulay duration</div><strong id="macaulay">—</strong><small>Years</small></article><article class="metric"><div>Modified duration</div><strong id="modified">—</strong><small>Years</small></article><article class="metric"><div>Convexity</div><strong id="convexity">—</strong><small>Years squared</small></article><article class="metric"><div>DV01</div><strong id="dv01">—</strong><small>Price units per basis point</small></article></div>
+          <div class="detail-grid">
+            <article class="panel padded"><div class="panel-head"><div><h2>Yield to maturity</h2><p>Solve the implied annual yield from a clean price.</p></div></div><form id="ytm-form" class="stack" novalidate><label>Target clean price<input name="targetClean" inputmode="decimal" required></label><button class="button primary">Solve yield</button><p id="ytm-result" class="message" role="status"></p></form></article>
+            <article class="panel table-panel"><div class="panel-head"><div><h2>Scenario comparison</h2><p>Parallel market-yield shocks with exact repricing.</p></div></div><form id="scenario-form" class="inline-form" novalidate><label>Custom shock (bps)<input name="shock" inputmode="decimal" placeholder="e.g. 25" required></label><button class="button secondary">Add scenario</button></form><p id="scenario-message" class="message inset" role="status"></p><div class="table-scroll"><table><thead><tr><th scope="col">Shock</th><th scope="col">New yield</th><th scope="col">Clean price</th><th scope="col">Price change</th><th scope="col">Change (%)</th></tr></thead><tbody id="scenario-rows"></tbody></table></div></article>
+          </div>
+        </section>
+
+        <section id="batch" class="view" hidden>
+          <div class="page-head"><div><div class="eyebrow"><span></span> PORTFOLIO WORKFLOWS</div><h1>Batch pricing</h1><p>Price multiple bonds from a CSV and review validation errors by row.</p></div><button class="button secondary" id="csv-template" type="button"><span data-icon="download"></span> Download template</button></div>
+          <article class="panel padded batch-upload"><div class="panel-head"><span class="panel-icon" data-icon="batch"></span><div><h2>Upload bond terms</h2><p>CSV only · up to 500 rows and 1 MB · rate columns use percentage points.</p></div></div><form id="batch-form" class="inline-form" novalidate><label>Bond terms CSV<input id="csv-file" type="file" accept=".csv,text/csv" required></label><button class="button primary">Price batch</button></form><p class="fine-print">Each row uses its supplied yield. Compare summary prices only across bonds with the same currency and comparable face values.</p><p id="batch-message" class="message" role="status"></p></article>
+          <div class="panel table-panel"><div class="panel-head panel-spread"><div><h2>Batch results</h2><p id="batch-summary">No batch priced yet.</p></div><button class="button secondary" id="export-batch" disabled type="button"><span data-icon="download"></span> Export results</button></div><div class="table-scroll"><table><thead><tr><th scope="col">Record</th><th scope="col">Bond ID</th><th scope="col">Clean price</th><th scope="col">Dirty price</th><th scope="col">Accrued</th><th scope="col">Status</th></tr></thead><tbody id="batch-rows"><tr><td colspan="6" class="empty">Upload a CSV to get started.</td></tr></tbody></table></div></div>
+        </section>
+
+        <section id="market" class="view" hidden>
+          <div class="page-head"><div><div class="eyebrow"><span></span> PRICING INPUTS</div><h1>Market data</h1><p>Review a quote’s provenance and freshness before using it in a valuation.</p></div></div>
+          <div class="detail-grid"><article class="panel padded"><div class="panel-head"><span class="panel-icon" data-icon="market"></span><div><h2>Load a snapshot</h2><p>No live feed is connected. Enter metadata from your quote source.</p></div></div><form id="snapshot-form" class="stack" novalidate><div class="form-grid"><label>Source / provider<input name="provider" maxlength="80" placeholder="e.g. Treasury desk" required></label><label>Version<input name="version" maxlength="60" placeholder="e.g. close-v1" required></label><label>As of (UTC)<input name="asOf" type="datetime-local" required></label><label>Market yield (%)<input name="snapshotYield" inputmode="decimal" required></label><label class="wide">Origin<select name="origin"><option value="SUPPLIED">User-supplied market quote</option><option value="SIMULATED">Simulated quote</option></select></label></div><button class="button primary">Load snapshot</button><p id="snapshot-message" class="message" role="status"></p></form></article>
+          <article class="panel padded"><div class="panel-head panel-spread"><div><h2>Active snapshot</h2><p>Session input · 60-minute freshness limit</p></div><span id="snapshot-badge" class="tag warm">Missing</span></div><dl id="snapshot-metadata" class="metadata"></dl><p id="freshness" class="fine-print">Enter a snapshot to inspect it.</p><a class="text-link" href="#valuation" id="use-snapshot" hidden>Use snapshot in valuation <span data-icon="arrow"></span></a></article></div>
+        </section>
+
+        <section id="demand" class="view" hidden>
+          <div class="page-head"><div><div class="eyebrow"><span></span> DEMAND ANALYTICS</div><h1>Demand elasticity</h1><p>Estimate price sensitivity from observed demand, independently of bond valuation.</p></div></div>
+          <div class="detail-grid"><article class="panel padded"><div class="panel-head"><span class="panel-icon" data-icon="demand"></span><div><h2>Demand observations</h2><p>Enter two observed price and quantity pairs.</p></div></div><form id="demand-form" class="stack" novalidate><div class="form-grid"><label>Observed price 1<input name="observedPrice" inputmode="decimal" required></label><label>Observed quantity 1<input name="observedQuantity" inputmode="decimal" required></label><label>Observed price 2<input name="secondPrice" inputmode="decimal" required></label><label>Observed quantity 2<input name="secondQuantity" inputmode="decimal" required></label><label class="wide">Scenario price<input name="scenarioPrice" inputmode="decimal" required></label></div><button class="button primary">Estimate demand</button><p id="demand-message" class="message" role="status"></p></form></article>
+          <article class="panel padded"><div class="panel-head"><div><h2>Demand projection</h2><p>Two-point isoelastic model</p></div></div><dl id="demand-output" class="metadata" aria-live="polite"></dl><p class="fine-print">This illustrative projection assumes other factors are constant. It does not alter price, yield, or risk calculations.</p></article></div>
+        </section>
+
+        <footer class="workspace-foot"><span>Yubi Fixed Income Engine</span><span>Analytical estimates · Not investment advice</span></footer>
+      </main>
+    </div>
+  </div>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

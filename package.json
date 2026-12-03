@@ -1,0 +1,16 @@
+{
+  "name": "yubi-fixed-income-workbench",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite web",
+    "build": "vite build web --outDir ../dist --emptyOutDir",
+    "test": "node --test web/engine.test.js"
+  },
+  "dependencies": {
+    "decimal.js": "10.6.0"
+  },
+  "devDependencies": {
+    "vite": "7.3.8"
+  }
+}
