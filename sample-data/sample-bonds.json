@@ -1,0 +1,78 @@
+[
+  {
+    "bond": {
+      "bondId": "IN-GSEC-2034",
+      "faceValue": 1000.00,
+      "couponRate": 0.0718,
+      "issueDate": "2024-01-15",
+      "settlementDate": "2024-09-10",
+      "maturityDate": "2034-01-15",
+      "couponFrequency": "SEMIANNUAL",
+      "dayCountConvention": "ACT_ACT_ICMA",
+      "compoundingConvention": "PERIODIC",
+      "currency": "INR",
+      "principalRepaymentStructure": "BULLET",
+      "businessDayConvention": "NONE",
+      "endOfMonth": false
+    },
+    "marketYield": null,
+    "snapshotId": "SIM-EOD-DEFAULT"
+  },
+  {
+    "bond": {
+      "bondId": "US-UST-2030",
+      "faceValue": 100.00,
+      "couponRate": 0.0450,
+      "issueDate": "2025-02-28",
+      "settlementDate": "2025-06-15",
+      "maturityDate": "2030-02-28",
+      "couponFrequency": "SEMIANNUAL",
+      "dayCountConvention": "ACT_ACT_ICMA",
+      "compoundingConvention": "PERIODIC",
+      "currency": "USD",
+      "principalRepaymentStructure": "BULLET",
+      "businessDayConvention": "MODIFIED_FOLLOWING",
+      "endOfMonth": true
+    },
+    "marketYield": 0.0425,
+    "snapshotId": null
+  },
+  {
+    "bond": {
+      "bondId": "CORP-AAA-2029",
+      "faceValue": 1000.00,
+      "couponRate": 0.0825,
+      "issueDate": "2024-03-31",
+      "settlementDate": "2024-11-15",
+      "maturityDate": "2029-03-31",
+      "couponFrequency": "QUARTERLY",
+      "dayCountConvention": "THIRTY_360_US",
+      "compoundingConvention": "PERIODIC",
+      "currency": "USD",
+      "principalRepaymentStructure": "BULLET",
+      "businessDayConvention": "FOLLOWING",
+      "endOfMonth": true
+    },
+    "marketYield": 0.0785,
+    "snapshotId": null
+  },
+  {
+    "bond": {
+      "bondId": "ZERO-CPN-2028",
+      "faceValue": 1000.00,
+      "couponRate": 0.0,
+      "issueDate": "2024-01-01",
+      "settlementDate": "2024-07-01",
+      "maturityDate": "2028-01-01",
+      "couponFrequency": "ZERO_COUPON",
+      "dayCountConvention": "ACT_365_FIXED",
+      "compoundingConvention": "PERIODIC",
+      "currency": "INR",
+      "principalRepaymentStructure": "BULLET",
+      "businessDayConvention": "NONE",
+      "endOfMonth": false
+    },
+    "marketYield": 0.0650,
+    "snapshotId": null
+  }
+]
