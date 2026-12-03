@@ -8,8 +8,11 @@ import com.yubi.fixedincome.domain.bond.InvalidBondException;
 import com.yubi.fixedincome.domain.cashflow.CashFlowGenerator;
 import com.yubi.fixedincome.domain.cashflow.CashFlowSchedule;
 import com.yubi.fixedincome.domain.conventions.CompoundingConvention;
+import com.yubi.fixedincome.domain.conventions.BusinessDayConvention;
+import com.yubi.fixedincome.domain.conventions.BigDecimalMath;
 import com.yubi.fixedincome.domain.conventions.CouponFrequency;
 import com.yubi.fixedincome.domain.conventions.DayCountConvention;
+import com.yubi.fixedincome.domain.conventions.PrecisionPolicy;
 import com.yubi.fixedincome.domain.market.MarketDataException;
 import com.yubi.fixedincome.domain.market.MarketDataOrigin;
 import com.yubi.fixedincome.domain.market.MarketDataSnapshot;
@@ -154,5 +157,71 @@ class AdversarialEdgeCasesTest {
 
         assertThatThrownBy(() -> snapshot.requireInstrumentYield("MISSING-BOND"))
                 .isInstanceOf(MarketDataException.class);
+    }
+
+    @Test
+    void adjustedPaymentDateControlsDiscountingAndFutureCashFlowEligibility() {
+        Bond unadjusted = businessDayBond(LocalDate.of(2024, 7, 1),
+                BusinessDayConvention.NONE, LocalDate.of(2025, 1, 4));
+        Bond following = businessDayBond(LocalDate.of(2024, 7, 1),
+                BusinessDayConvention.FOLLOWING, LocalDate.of(2025, 1, 4));
+
+        CashFlowSchedule followingSchedule = generator.generate(following);
+        assertThat(followingSchedule.futureCashFlows().get(0).paymentDate())
+                .isEqualTo(LocalDate.of(2025, 1, 6));
+        assertThat(engine.price(following, new BigDecimal("0.10")).dirtyPrice())
+                .isLessThan(engine.price(unadjusted, new BigDecimal("0.10")).dirtyPrice());
+
+        Bond alreadyPaid = businessDayBond(LocalDate.of(2025, 1, 4),
+                BusinessDayConvention.PRECEDING, LocalDate.of(2025, 1, 5));
+        CashFlowSchedule alreadyPaidSchedule = generator.generate(alreadyPaid);
+        assertThat(alreadyPaidSchedule.allCashFlows()).hasSize(1);
+        assertThat(alreadyPaidSchedule.allCashFlows().get(0).paymentDate())
+                .isEqualTo(LocalDate.of(2025, 1, 3));
+        assertThat(alreadyPaidSchedule.futureCashFlows()).isEmpty();
+        assertThat(engine.price(alreadyPaid, new BigDecimal("0.10")).dirtyPrice())
+                .isEqualByComparingTo(BigDecimal.ZERO);
+    }
+
+    @Test
+    void longFirstStubUsesItsFullNotionalCouponPeriodLengthForDiscounting() {
+        Bond bond = Bond.builder()
+                .faceValue(new BigDecimal("1000"))
+                .couponRate(BigDecimal.ZERO)
+                .issueDate(LocalDate.of(2024, 1, 1))
+                .settlementDate(LocalDate.of(2024, 1, 1))
+                .maturityDate(LocalDate.of(2025, 3, 1))
+                .firstCouponDate(LocalDate.of(2024, 9, 1))
+                .couponFrequency(CouponFrequency.SEMIANNUAL)
+                .dayCountConvention(DayCountConvention.ACT_ACT_ICMA)
+                .compoundingConvention(CompoundingConvention.PERIODIC)
+                .currency("USD")
+                .build();
+        BigDecimal yield = new BigDecimal("0.06");
+        BigDecimal longStubPeriods = BigDecimal.valueOf(2).add(
+                BigDecimal.valueOf(60).divide(BigDecimal.valueOf(182), PrecisionPolicy.INTERMEDIATE_MC),
+                PrecisionPolicy.INTERMEDIATE_MC);
+        BigDecimal expected = new BigDecimal("1000").multiply(BigDecimalMath.pow(
+                BigDecimal.ONE.add(yield.divide(BigDecimal.valueOf(2), PrecisionPolicy.INTERMEDIATE_MC)),
+                longStubPeriods.negate(), PrecisionPolicy.INTERMEDIATE_MC));
+
+        assertThat(engine.price(bond, yield).dirtyPrice().subtract(expected).abs())
+                .isLessThan(new BigDecimal("1E-8"));
+    }
+
+    private Bond businessDayBond(LocalDate settlement, BusinessDayConvention convention,
+                                 LocalDate maturity) {
+        return Bond.builder()
+                .faceValue(new BigDecimal("1000"))
+                .couponRate(new BigDecimal("0.05"))
+                .issueDate(maturity.minusYears(1))
+                .settlementDate(settlement)
+                .maturityDate(maturity)
+                .couponFrequency(CouponFrequency.ANNUAL)
+                .dayCountConvention(DayCountConvention.ACT_365_FIXED)
+                .compoundingConvention(CompoundingConvention.ANNUAL)
+                .businessDayConvention(convention)
+                .currency("USD")
+                .build();
     }
 }

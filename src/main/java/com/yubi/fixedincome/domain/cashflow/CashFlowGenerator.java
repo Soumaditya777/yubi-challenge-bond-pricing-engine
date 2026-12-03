@@ -99,7 +99,7 @@ public final class CashFlowGenerator {
 
             allCashFlows.add(cf);
 
-            if (spec.end.isAfter(bond.getSettlementDate())) {
+            if (paymentDate.isAfter(bond.getSettlementDate())) {
                 futureCashFlows.add(cf);
             }
             if (!bond.getSettlementDate().isBefore(spec.start) && bond.getSettlementDate().isBefore(spec.end)) {
@@ -108,6 +108,22 @@ public final class CashFlowGenerator {
         }
 
         return new CashFlowSchedule(allCashFlows, futureCashFlows, currentAccrualPeriod, bond.getSettlementDate());
+    }
+
+    /**
+     * Calculates a day-count fraction for a segment associated with one contractual
+     * coupon period, including notional-period splitting for ACT/ACT ICMA stubs.
+     */
+    public BigDecimal accrualYearFraction(Bond bond, CashFlow period,
+                                          LocalDate start, LocalDate end) {
+        Objects.requireNonNull(bond, "bond must not be null");
+        Objects.requireNonNull(period, "period must not be null");
+        Objects.requireNonNull(start, "start must not be null");
+        Objects.requireNonNull(end, "end must not be null");
+        return computePeriodDayCountFraction(
+                bond.getDayCountConvention(), start, end,
+                period.refPeriodStartDate(), period.refPeriodEndDate(),
+                bond.getCouponFrequency(), bond.isEndOfMonth());
     }
 
     private CashFlowSchedule generateZeroCouponSchedule(Bond bond) {
@@ -131,7 +147,8 @@ public final class CashFlowGenerator {
         );
 
         List<CashFlow> all = List.of(maturityFlow);
-        return new CashFlowSchedule(all, all, null, bond.getSettlementDate());
+        List<CashFlow> future = paymentDate.isAfter(bond.getSettlementDate()) ? all : List.of();
+        return new CashFlowSchedule(all, future, null, bond.getSettlementDate());
     }
 
     private List<PeriodSpec> buildPeriods(Bond bond) {
@@ -272,47 +289,32 @@ public final class CashFlowGenerator {
         if (dcc != DayCountConvention.ACT_ACT_ICMA) {
             return dcc.yearFraction(start, end, refStart, refEnd, f);
         }
-
-        // For long stub periods under ACT/ACT ICMA, split into notional regular sub-periods
-        if (start.isBefore(refStart)) {
-            BigDecimal total = BigDecimal.ZERO;
-            LocalDate cursorEnd = refStart;
-            int months = frequency.getMonthsPerPeriod();
-            int back = 2;
-            while (cursorEnd.isAfter(start)) {
-                LocalDate notionalPrev = stepDate(end, -back, months, eom);
-                LocalDate subStart = notionalPrev.isAfter(start) ? notionalPrev : start;
-                total = total.add(
-                        DayCountConvention.ACT_ACT_ICMA.yearFraction(subStart, cursorEnd, notionalPrev, cursorEnd, f),
-                        PrecisionPolicy.INTERMEDIATE_MC);
-                cursorEnd = subStart;
-                back++;
-            }
-            total = total.add(
-                    DayCountConvention.ACT_ACT_ICMA.yearFraction(refStart, end, refStart, end, f),
-                    PrecisionPolicy.INTERMEDIATE_MC);
-            return total;
+        Objects.requireNonNull(refStart, "ACT/ACT ICMA reference start must not be null");
+        Objects.requireNonNull(refEnd, "ACT/ACT ICMA reference end must not be null");
+        if (!end.isAfter(start)) {
+            return DayCountConvention.ACT_ACT_ICMA.yearFraction(start, end, refStart, refEnd, f);
         }
 
-        if (end.isAfter(refEnd)) {
-            BigDecimal total = DayCountConvention.ACT_ACT_ICMA.yearFraction(
-                    start, refEnd, start, refEnd, f);
-            LocalDate cursorStart = refEnd;
-            int months = frequency.getMonthsPerPeriod();
-            int fwd = 2;
-            while (cursorStart.isBefore(end)) {
-                LocalDate notionalNext = stepDate(start, fwd, months, eom);
-                LocalDate subEnd = notionalNext.isBefore(end) ? notionalNext : end;
-                total = total.add(
-                        DayCountConvention.ACT_ACT_ICMA.yearFraction(cursorStart, subEnd, cursorStart, notionalNext, f),
-                        PrecisionPolicy.INTERMEDIATE_MC);
-                cursorStart = subEnd;
-                fwd++;
+        BigDecimal total = BigDecimal.ZERO;
+        LocalDate cursor = start;
+        int months = frequency.getMonthsPerPeriod();
+        while (cursor.isBefore(end)) {
+            LocalDate periodStart = refStart;
+            LocalDate periodEnd = refEnd;
+            while (cursor.isBefore(periodStart)) {
+                periodEnd = periodStart;
+                periodStart = stepDate(periodStart, -1, months, eom);
             }
-            return total;
+            while (!cursor.isBefore(periodEnd)) {
+                periodStart = periodEnd;
+                periodEnd = stepDate(periodEnd, 1, months, eom);
+            }
+            LocalDate segmentEnd = end.isBefore(periodEnd) ? end : periodEnd;
+            total = total.add(DayCountConvention.ACT_ACT_ICMA.yearFraction(
+                    cursor, segmentEnd, periodStart, periodEnd, f), PrecisionPolicy.INTERMEDIATE_MC);
+            cursor = segmentEnd;
         }
-
-        return DayCountConvention.ACT_ACT_ICMA.yearFraction(start, end, refStart, refEnd, f);
+        return total;
     }
 
     private static LocalDate stepDate(LocalDate anchor, int periodOffset, int monthsPerPeriod, boolean endOfMonth) {

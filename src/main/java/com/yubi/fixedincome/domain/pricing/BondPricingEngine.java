@@ -11,7 +11,7 @@ import com.yubi.fixedincome.domain.conventions.PrecisionPolicy;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
@@ -57,10 +57,11 @@ public final class BondPricingEngine {
 
         BigDecimal pvCoupons = BigDecimal.ZERO;
         BigDecimal pvPrincipal = BigDecimal.ZERO;
+        List<BigDecimal> factors = discountFactors(bond, marketYield, schedule);
 
         for (int i = 0; i < futureFlows.size(); i++) {
             CashFlow cf = futureFlows.get(i);
-            BigDecimal df = discountFactor(bond, marketYield, cf, i, schedule);
+            BigDecimal df = factors.get(i);
             if (cf.couponAmount().compareTo(BigDecimal.ZERO) != 0) {
                 pvCoupons = pvCoupons.add(cf.couponAmount().multiply(df, PrecisionPolicy.INTERMEDIATE_MC),
                         PrecisionPolicy.INTERMEDIATE_MC);
@@ -95,10 +96,11 @@ public final class BondPricingEngine {
     public BigDecimal calculateRawDirtyPrice(Bond bond, BigDecimal marketYield, CashFlowSchedule schedule) {
         validateYield(bond, marketYield);
         List<CashFlow> futureFlows = schedule.futureCashFlows();
+        List<BigDecimal> factors = discountFactors(bond, marketYield, schedule);
         BigDecimal rawDirty = BigDecimal.ZERO;
         for (int i = 0; i < futureFlows.size(); i++) {
             CashFlow cf = futureFlows.get(i);
-            BigDecimal df = discountFactor(bond, marketYield, cf, i, schedule);
+            BigDecimal df = factors.get(i);
             rawDirty = rawDirty.add(cf.totalAmount().multiply(df, PrecisionPolicy.INTERMEDIATE_MC),
                     PrecisionPolicy.INTERMEDIATE_MC);
         }
@@ -156,24 +158,56 @@ public final class BondPricingEngine {
      * the bond's day-count and compounding conventions.
      */
     public BigDecimal timeInYears(Bond bond, CashFlow cf, int futureIndex, CashFlowSchedule schedule) {
-        LocalDate settlement = schedule.settlementDate();
-        if (bond.getCompoundingConvention() == CompoundingConvention.PERIODIC) {
-            int freq = bond.getEffectiveCompoundingFrequency();
-            BigDecimal periodExp = periodicExponent(bond, cf, futureIndex, schedule);
-            return periodExp.divide(BigDecimal.valueOf(freq), PrecisionPolicy.INTERMEDIATE_MC);
-        }
+        return timesInYears(bond, schedule).get(futureIndex);
+    }
 
+    public List<BigDecimal> timesInYears(Bond bond, CashFlowSchedule schedule) {
+        List<CashFlow> futureFlows = schedule.futureCashFlows();
+        List<BigDecimal> times = new ArrayList<>(futureFlows.size());
         DayCountConvention dcc = bond.getDayCountConvention();
-        if (dcc == DayCountConvention.ACT_ACT_ICMA) {
-            // Sum fractional remaining current period + full subsequent periods in years
-            if (bond.getCouponFrequency().isZeroCoupon()) {
-                return DayCountConvention.ACT_365_FIXED.yearFraction(settlement, cf.accrualEndDate());
+        if (bond.getCouponFrequency().isZeroCoupon()) {
+            DayCountConvention effectiveDcc = dcc == DayCountConvention.ACT_ACT_ICMA
+                    ? DayCountConvention.ACT_365_FIXED : dcc;
+            for (CashFlow cf : futureFlows) {
+                times.add(effectiveDcc.yearFraction(schedule.settlementDate(), cf.paymentDate()));
             }
-            int freq = bond.getCouponFrequency().getPeriodsPerYear();
-            BigDecimal periodExp = periodicExponent(bond, cf, futureIndex, schedule);
-            return periodExp.divide(BigDecimal.valueOf(freq), PrecisionPolicy.INTERMEDIATE_MC);
+        } else if (dcc == DayCountConvention.ACT_ACT_ICMA
+                || bond.getCompoundingConvention() == CompoundingConvention.PERIODIC) {
+            BigDecimal frequency = BigDecimal.valueOf(bond.getCouponFrequency().getPeriodsPerYear());
+            for (BigDecimal exponent : periodicExponents(bond, schedule)) {
+                times.add(exponent.divide(frequency, PrecisionPolicy.INTERMEDIATE_MC));
+            }
+        } else {
+            for (CashFlow cf : futureFlows) {
+                times.add(dcc.yearFraction(schedule.settlementDate(), cf.paymentDate()));
+            }
         }
-        return dcc.yearFraction(settlement, cf.accrualEndDate());
+        return List.copyOf(times);
+    }
+
+    public List<BigDecimal> discountFactors(Bond bond, BigDecimal marketYield, CashFlowSchedule schedule) {
+        validateYield(bond, marketYield);
+        List<BigDecimal> factors = new ArrayList<>(schedule.futureCashFlows().size());
+        if (bond.getCompoundingConvention() == CompoundingConvention.PERIODIC) {
+            BigDecimal frequency = BigDecimal.valueOf(bond.getEffectiveCompoundingFrequency());
+            BigDecimal base = BigDecimal.ONE.add(
+                    marketYield.divide(frequency, PrecisionPolicy.INTERMEDIATE_MC),
+                    PrecisionPolicy.INTERMEDIATE_MC);
+            for (BigDecimal exponent : periodicExponents(bond, schedule)) {
+                factors.add(BigDecimalMath.pow(base, exponent.negate(), PrecisionPolicy.INTERMEDIATE_MC));
+            }
+        } else if (bond.getCompoundingConvention() == CompoundingConvention.ANNUAL) {
+            BigDecimal base = BigDecimal.ONE.add(marketYield, PrecisionPolicy.INTERMEDIATE_MC);
+            for (BigDecimal time : timesInYears(bond, schedule)) {
+                factors.add(BigDecimalMath.pow(base, time.negate(), PrecisionPolicy.INTERMEDIATE_MC));
+            }
+        } else {
+            for (BigDecimal time : timesInYears(bond, schedule)) {
+                BigDecimal exponent = marketYield.multiply(time, PrecisionPolicy.INTERMEDIATE_MC).negate();
+                factors.add(BigDecimalMath.exp(exponent, PrecisionPolicy.INTERMEDIATE_MC));
+            }
+        }
+        return List.copyOf(factors);
     }
 
     /**
@@ -181,64 +215,73 @@ public final class BondPricingEngine {
      */
     public BigDecimal discountFactor(Bond bond, BigDecimal marketYield, CashFlow cf,
                                      int futureIndex, CashFlowSchedule schedule) {
-        CompoundingConvention compounding = bond.getCompoundingConvention();
-        if (compounding == CompoundingConvention.PERIODIC) {
-            int freq = bond.getEffectiveCompoundingFrequency();
-            BigDecimal periodRate = marketYield.divide(BigDecimal.valueOf(freq), PrecisionPolicy.INTERMEDIATE_MC);
-            BigDecimal base = BigDecimal.ONE.add(periodRate, PrecisionPolicy.INTERMEDIATE_MC);
-            BigDecimal exponent = periodicExponent(bond, cf, futureIndex, schedule).negate();
-            return BigDecimalMath.pow(base, exponent, PrecisionPolicy.INTERMEDIATE_MC);
-        } else if (compounding == CompoundingConvention.ANNUAL) {
-            BigDecimal base = BigDecimal.ONE.add(marketYield, PrecisionPolicy.INTERMEDIATE_MC);
-            BigDecimal t = timeInYears(bond, cf, futureIndex, schedule).negate();
-            return BigDecimalMath.pow(base, t, PrecisionPolicy.INTERMEDIATE_MC);
-        } else {
-            // CONTINUOUS: exp(-y * t)
-            BigDecimal t = timeInYears(bond, cf, futureIndex, schedule);
-            BigDecimal arg = marketYield.multiply(t, PrecisionPolicy.INTERMEDIATE_MC).negate();
-            return BigDecimalMath.exp(arg, PrecisionPolicy.INTERMEDIATE_MC);
-        }
+        return discountFactors(bond, marketYield, schedule).get(futureIndex);
     }
 
-    private BigDecimal periodicExponent(Bond bond, CashFlow cf, int futureIndex, CashFlowSchedule schedule) {
+    private List<BigDecimal> periodicExponents(Bond bond, CashFlowSchedule schedule) {
         LocalDate settlement = schedule.settlementDate();
+        List<CashFlow> futureFlows = schedule.futureCashFlows();
+        if (futureFlows.isEmpty()) {
+            return List.of();
+        }
         if (bond.getCouponFrequency().isZeroCoupon()) {
             DayCountConvention dcc = bond.getDayCountConvention() == DayCountConvention.ACT_ACT_ICMA
                     ? DayCountConvention.ACT_365_FIXED
                     : bond.getDayCountConvention();
-            BigDecimal years = dcc.yearFraction(settlement, cf.accrualEndDate());
-            return years.multiply(BigDecimal.valueOf(bond.getEffectiveCompoundingFrequency()),
-                    PrecisionPolicy.INTERMEDIATE_MC);
+            List<BigDecimal> exponents = new ArrayList<>(futureFlows.size());
+            for (CashFlow cf : futureFlows) {
+                BigDecimal years = dcc.yearFraction(settlement, cf.paymentDate());
+                exponents.add(years.multiply(BigDecimal.valueOf(bond.getEffectiveCompoundingFrequency()),
+                        PrecisionPolicy.INTERMEDIATE_MC));
+            }
+            return List.copyOf(exponents);
         }
-
-        List<CashFlow> futureFlows = schedule.futureCashFlows();
-        CashFlow firstFuture = futureFlows.get(0);
-        int freq = bond.getCouponFrequency().getPeriodsPerYear();
-
-        BigDecimal w;
-        if (settlement.equals(firstFuture.accrualStartDate())) {
-            w = BigDecimal.ONE;
-        } else if (bond.getDayCountConvention() == DayCountConvention.ACT_ACT_ICMA) {
-            long remainingDays = ChronoUnit.DAYS.between(settlement, firstFuture.accrualEndDate());
-            long periodDays = ChronoUnit.DAYS.between(firstFuture.accrualStartDate(), firstFuture.accrualEndDate());
-            w = periodDays == 0
-                    ? BigDecimal.ONE
-                    : BigDecimal.valueOf(remainingDays)
-                            .divide(BigDecimal.valueOf(periodDays), PrecisionPolicy.INTERMEDIATE_MC);
-        } else {
-            BigDecimal remDcf = bond.getDayCountConvention().yearFraction(
-                    settlement, firstFuture.accrualEndDate(),
-                    firstFuture.refPeriodStartDate(), firstFuture.refPeriodEndDate(), freq);
-            BigDecimal fullDcf = firstFuture.dayCountFraction();
-            w = fullDcf.compareTo(BigDecimal.ZERO) == 0
-                    ? BigDecimal.ONE
-                    : remDcf.divide(fullDcf, PrecisionPolicy.INTERMEDIATE_MC);
+        List<CashFlow> allFlows = schedule.allCashFlows();
+        List<BigDecimal> prefix = new ArrayList<>(allFlows.size() + 1);
+        prefix.add(BigDecimal.ZERO);
+        for (CashFlow period : allFlows) {
+            BigDecimal periodUnits = couponPeriodUnits(bond, period,
+                    period.accrualStartDate(), period.accrualEndDate());
+            prefix.add(prefix.get(prefix.size() - 1).add(periodUnits, PrecisionPolicy.INTERMEDIATE_MC));
         }
-
-        if (futureIndex == 0) {
-            return w;
+        BigDecimal settlementPosition = couponPeriodPosition(bond, allFlows, prefix, settlement);
+        List<BigDecimal> exponents = new ArrayList<>(futureFlows.size());
+        for (CashFlow cf : futureFlows) {
+            BigDecimal paymentPosition = couponPeriodPosition(bond, allFlows, prefix, cf.paymentDate());
+            exponents.add(paymentPosition.subtract(settlementPosition, PrecisionPolicy.INTERMEDIATE_MC));
         }
-        return w.add(BigDecimal.valueOf(futureIndex), PrecisionPolicy.INTERMEDIATE_MC);
+        return List.copyOf(exponents);
+    }
+
+    private BigDecimal couponPeriodPosition(Bond bond, List<CashFlow> allFlows,
+                                            List<BigDecimal> prefix, LocalDate date) {
+        int low = 0;
+        int high = allFlows.size() - 1;
+        while (low < high) {
+            int mid = (low + high) >>> 1;
+            if (allFlows.get(mid).accrualEndDate().isBefore(date)) {
+                low = mid + 1;
+            } else {
+                high = mid;
+            }
+        }
+        CashFlow period = allFlows.get(low);
+        return prefix.get(low).add(
+                couponPeriodUnits(bond, period, period.accrualStartDate(), date),
+                PrecisionPolicy.INTERMEDIATE_MC);
+    }
+
+    private BigDecimal couponPeriodUnits(Bond bond, CashFlow cf, LocalDate start, LocalDate end) {
+        int frequency = bond.getCouponFrequency().getPeriodsPerYear();
+        DayCountConvention dcc = bond.getDayCountConvention();
+        BigDecimal segmentDcf = cashFlowGenerator.accrualYearFraction(bond, cf, start, end);
+        BigDecimal referencePeriodDcf = dcc.yearFraction(
+                cf.refPeriodStartDate(), cf.refPeriodEndDate(),
+                cf.refPeriodStartDate(), cf.refPeriodEndDate(), frequency);
+        if (referencePeriodDcf.compareTo(BigDecimal.ZERO) == 0) {
+            throw new IllegalArgumentException("Reference coupon period must have positive day-count fraction");
+        }
+        return segmentDcf.divide(referencePeriodDcf, PrecisionPolicy.INTERMEDIATE_MC);
     }
 
     private void validateYield(Bond bond, BigDecimal marketYield) {

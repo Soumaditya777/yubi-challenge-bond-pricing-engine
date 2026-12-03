@@ -6,13 +6,13 @@ Institution & Roll Identifier: VIT-AP University | 23BCE7817
 
 GitHub Repository Link: https://github.com/Soumaditya777/yubi-challenge-bond-pricing-engine
 
-Target Commit Hash: HEAD of main branch (printed upon push)
+Target Commit Hash: Final frozen SHA supplied with the repository link
 
 ---
 
 ## 1. Problem Definition
 
-Institutional fixed-income platforms require deterministic, audit-grade bond valuation across heterogeneous term sheets (frequencies, day-count conventions, stub periods, compounding rules) without IEEE-754 `double` precision drift. The engine must uphold strict accounting identities (`Clean = Dirty - Accrued`), reject invalid term sheets or stale market data, solve Yield-to-Maturity (YTM) reliably, quantify interest-rate risk and demand elasticity, and scale under concurrent batch workloads.
+Institutional bond valuation must be deterministic across day-count conventions, stubs, and compounding. The engine enforces `Clean = Dirty - Accrued`, rejects invalid or stale inputs, solves YTM, and computes risk and demand elasticity.
 
 ## 2. Solution Approach with Use Case
 
@@ -34,7 +34,7 @@ The system exposes a headless REST API documented via SpringDoc OpenAPI 3 (`/swa
 
 The financial core (`domain/` and `analytics/`) is completely decoupled from Spring Boot and PostgreSQL:
 - **Precision & Math**: `PrecisionPolicy` mandates `DECIMAL128` intermediates and `HALF_EVEN` outputs (8-decimal prices, 10-decimal rates). `BigDecimalMath.pow` computes fractional powers via 42-digit `exp(exponent * ln(base))` using argument reduction and Taylor series—zero `double` conversions.
-- **Schedule & Conventions**: `CashFlowGenerator` dynamically steps periods with month-end roll preservation, short/long stubs, and `HolidayCalendar` business-day adjustments (`ACT_ACT_ICMA`, `ACT_360`, `ACT_365_FIXED`, `THIRTY_360_US`).
+- **Schedule & Conventions**: `CashFlowGenerator` builds month-end and stub schedules, splits `ACT_ACT_ICMA` across notional coupon periods, and applies `HolidayCalendar` payment shifts. Periodic discount times accumulate nominal-period fractions to adjusted payment dates.
 - **YTM Solver**: `YieldToMaturitySolver` pairs a Bisection correctness baseline with Safeguarded Newton-Raphson using exact analytical `dP/dy`.
 - **Analytics**: `DurationConvexityCalculator` computes analytical Macaulay/Modified Duration, Convexity, and DV01; `DemandElasticityModel` (decoupled from valuation) models isoelastic demand $Q(P)=Q_0(P/P_0)^{\epsilon}$, midpoint arc elasticity, and yield-to-demand sensitivity.
 
@@ -50,22 +50,21 @@ The financial core (`domain/` and `analytics/`) is completely decoupled from Spr
 
 ## 6. Empirical Benchmarks & Performance Metrics
 
-Measured via `BondPricingBenchmarkRunner` on **Apple Silicon (`aarch64`), 8 cores, 8 GB RAM, OpenJDK 24.0.1 (`--release 21`)**, 1,000 warmup / 5,000 measured iterations (10Y semiannual `ACT_ACT_ICMA` bond):
-- **Single-Bond Full Price**: `p50 = 406.58 µs`, `p95 = 474.46 µs`, `p99 = 763.21 µs`
-- **Precomputed-Schedule Price**: `p50 = 397.25 µs`, `p95 = 451.17 µs`, `p99 = 712.21 µs`
-- **YTM Solver**: Safeguarded Newton `p50 = 3,993.08 µs` vs. Bisection `p50 = 17,232.58 µs` (**4.32× speedup**)
-- **Batch 10,000 Bonds**: Sequential `4,221.16 ms` (`2,369 bonds/sec`, ΔHeap `57.52 MB`) vs. ParallelStream `913.38 ms` (`10,948 bonds/sec`, **4.62× speedup**)
-- **Concurrent 8-Thread (8,000 reqs)**: `814.88 ms` (`9,817 reqs/sec`), `p50 = 449.96 µs`, `p99 = 5,006.33 µs`
+Measured on 2026-12-04 with the custom `System.nanoTime()` harness on Apple Silicon (`aarch64`), macOS 26.5.2, 8 JVM-reported processors, OpenJDK 21.0.7; memory was not measured. Setup: 1,000 pricing warmups, 5,000 pricing measurements, 500 per YTM method, 10,000-item batch, 8 threads / 8,000 concurrent requests, 10Y semiannual `ACT_ACT_ICMA` bond. Single-run, environment-specific:
+- **Single-Bond Full Price**: `p50 = 812.33 µs`, `p95 = 866.42 µs`, `p99 = 1,314.42 µs`
+- **Precomputed-Schedule Price**: `p50 = 780.54 µs`, `p95 = 832.50 µs`, `p99 = 1,278.33 µs`
+- **YTM Solver**: Safeguarded Newton `p50 = 8,860.96 µs` vs. Bisection `p50 = 34,978.63 µs`
+- **Batch 10,000 Bonds**: Sequential `9,188.31 ms` (`1,088 bonds/sec`, ΔHeap `55.02 MB`) vs. ParallelStream `2,703.58 ms` (`3,699 bonds/sec`)
+- **Concurrent 8-Thread (8,000 reqs)**: `2,217.68 ms` (`3,607 reqs/sec`), `p50 = 1,452.83 µs`, `p95 = 7,065.79 µs`, `p99 = 13,539.21 µs`
 
 ## 7. Trade-Off Analysis & Scalability Limits
 
 - **Trade-offs**: In-memory versioned snapshots (`InMemoryMarketDataRepository`) prioritize deterministic replay speed; `BigDecimalMath.pow` prioritizes precision over allocation-free throughput.
-- **10× Bottlenecks & Remediation**: Calling `BigDecimalMath.pow` per cash flow dominates CPU (`~400 µs/bond`) and heap churn (`57.5 MB/10k`). At 10× scale: (1) use recurrence `DF_i = DF_{i-1} / (1 + y/f)` after computing `DF_0` once, cutting transcendental calls from $N$ to $1$; (2) cache immutable `CashFlowSchedule`s; (3) batch-persist audit logs asynchronously.
+- **10× Bottlenecks & Remediation**: No CPU profile was captured. Profile schedule generation, time mapping, and `BigDecimalMath.pow`; then cache immutable schedules/time maps, batch audit persistence, and use bounded workers. Benchmark recurrences only for regular periods; retain exact stub and payment-date timing.
 
 ## 8. AI Assistance Audit Log
 
-- **Tools Used**: Antigravity AI coding assistant (Gemini).
-- **Assisted Tasks**: Boilerplate DTOs, Spring Boot configuration, JUnit 5 test scaffolding, and benchmark harness.
-- **Genuine AI Bug & Fix**: In the initial `BondPricingBenchmarkRunner`, the AI-generated batch benchmark used `batch.stream().map(b -> engine.price(b, yield)).count()`, which reported an implausible `1.13 ms` for 10,000 bonds (`8.8M bonds/sec`).
-  - **Diagnosis**: Java 9+ `Stream.count()` short-circuits and elides `map()` on sized `ArrayList` sources when the element count is known.
-  - **Correction & Verification**: Replaced `.count()` with `.map(...).reduce(BigDecimal.ZERO, BigDecimal::add)` and asserted sequential/parallel sum parity; re-running produced physically consistent results (`4,221.16 ms` sequential, `913.38 ms` parallel).
+- **Tools Used**: Antigravity (Gemini) and OpenAI Codex.
+- **Assisted Tasks**: DTOs, Spring configuration, tests, benchmark harness; Codex also reviewed pricing, fixed schedule/discount-time handling, and updated verification docs.
+- **Genuine AI Bug & Fix**: An AI-generated batch benchmark used `stream().map(price).count()`, reporting `1.13 ms` for 10,000 bonds. `count()` elided the sized stream's mapper; replacing it with a sum and checking sequential/parallel parity corrected the flaw.
+- **Codex Review Defect**: Codex generated a regression term sheet settling after maturity. Domain validation rejected it; corrected dates now test a preceding-adjusted payment before settlement. The edge suite verifies this case.

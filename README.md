@@ -2,7 +2,7 @@
 
 **Problem 1 — High-Precision Bond Pricing Engine**
 
-A deterministic, thread-safe, `BigDecimal`-precision fixed-income valuation and analytics engine built with Java 21, Spring Boot 3.2.5, PostgreSQL, and OpenAPI 3.
+A deterministic, thread-safe, `BigDecimal`-precision fixed-income valuation and analytics engine built with Java 21, Spring Boot 3.5.16, PostgreSQL, and OpenAPI 3.
 
 ---
 
@@ -27,11 +27,11 @@ Institutional fixed-income platforms require exact reproducibility across settle
 ## 4. Technology Stack
 
 - **Language**: Java 21 (`--release 21`)
-- **Framework**: Spring Boot 3.2.5 (Web, Validation, Data JPA, Actuator)
+- **Framework**: Spring Boot 3.5.16 (Web, Validation, Data JPA, Actuator)
 - **Database**: PostgreSQL 16 (production) / H2 PostgreSQL-mode (`local` profile & integration tests)
-- **API Docs**: SpringDoc OpenAPI 2.5.0 (`/swagger-ui.html`, `/v3/api-docs`)
+- **API Docs**: SpringDoc OpenAPI 2.10.1 (`/swagger-ui.html`, `/v3/api-docs`)
 - **Build & Packaging**: Maven 3.9.9 (via Maven Wrapper `./mvnw`), Docker (multi-stage Eclipse Temurin 21 Alpine)
-- **Testing & Benchmarking**: JUnit 5, Mockito, MockMvc, JMH 1.37 / reproducible latency harness
+- **Testing & Benchmarking**: JUnit 5, Mockito, MockMvc, and a reproducible `System.nanoTime()` latency/throughput harness (not JMH)
 
 ## 5. System Architecture
 
@@ -61,7 +61,7 @@ flowchart LR
 ## 7. Financial Formulas and Conventions
 
 - **Discount Factors**:
-  - `PERIODIC`: $DF_i = (1 + y / f)^{-(w + i)}$, where $w$ is the fractional first period from settlement to next coupon.
+  - `PERIODIC`: $DF_i = (1 + y / f)^{-n_i}$, where $n_i$ is the accumulated fraction of nominal coupon periods from settlement to the adjusted payment date. For a regular schedule, this reduces to $w+i$; stub lengths and business-day shifts are included.
   - `ANNUAL`: $DF_i = (1 + y)^{-t_i}$.
   - `CONTINUOUS`: $DF_i = \exp(-y \cdot t_i)$.
 - **Clean / Dirty Identity**: $\text{Clean Price} = \text{Dirty Price} - \text{Accrued Interest}$.
@@ -159,28 +159,27 @@ Runs all JUnit 5 suites across `tests/unit`, `tests/invariants`, `tests/edgecase
 
 ## 12. Actual Benchmark Results
 
-Executed via `make benchmark` (`BondPricingBenchmarkRunner`) on **Apple Silicon (`aarch64`), 8 CPU cores, 8 GB RAM, OpenJDK 24.0.1 (`--release 21`)**, 1,000 warmup iterations, 5,000 measurement iterations (10-year semiannual `ACT_ACT_ICMA` bond, 19 future cash flows):
+Measured via `make benchmark` (`BondPricingBenchmarkRunner`) on **Apple Silicon (`aarch64`), macOS 26.5.2, 8 JVM-reported processors, OpenJDK 21.0.7**, on 2026-12-04. The harness used 1,000 pricing warmups, 5,000 pricing measurements, 500 measurements per YTM method, a 10,000-item batch, and 8 threads for 8,000 concurrent requests (10-year semiannual `ACT_ACT_ICMA` bond, 19 future cash flows). This is a single local run from a custom `System.nanoTime()` harness, not JMH; results are environment-specific and are not a substitute for repeated statistical benchmarking. Available memory was not measured.
 
 | Benchmark | p50 | p95 | p99 | Throughput / Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| **Single-Bond Full Price** | 406.58 µs | 474.46 µs | 763.21 µs | Schedule + DCF + Accrued |
-| **Precomputed-Schedule Price** | 397.25 µs | 451.17 µs | 712.21 µs | Reuses `CashFlowSchedule` |
-| **YTM — Safeguarded Newton** | 3,993.08 µs | 4,417.96 µs | 4,815.33 µs | **4.32x faster** than Bisection |
-| **YTM — Pure Bisection** | 17,232.58 µs | 18,366.00 µs | 20,253.92 µs | Correctness baseline |
-| **Batch 10,000 (Sequential)** | — | — | — | **4,221.16 ms** (2,369 bonds/sec, ΔHeap 57.52 MB) |
-| **Batch 10,000 (ParallelStream)** | — | — | — | **913.38 ms** (10,948 bonds/sec, **4.62x speedup**) |
-| **Concurrent 8-Thread (8,000 reqs)** | 449.96 µs | 1,986.96 µs | 5,006.33 µs | **814.88 ms** (9,817 reqs/sec) |
+| **Single-Bond Full Price** | 812.33 µs | 866.42 µs | 1,314.42 µs | Schedule + DCF + Accrued |
+| **Precomputed-Schedule Price** | 780.54 µs | 832.50 µs | 1,278.33 µs | Reuses `CashFlowSchedule` |
+| **YTM — Safeguarded Newton** | 8,860.96 µs | 15,256.92 µs | 30,207.92 µs | This run's measured latency |
+| **YTM — Pure Bisection** | 34,978.63 µs | 57,597.04 µs | 122,378.96 µs | Correctness baseline |
+| **Batch 10,000 (Sequential)** | — | — | — | **9,188.31 ms** (1,088 bonds/sec, ΔHeap 55.02 MB) |
+| **Batch 10,000 (ParallelStream)** | — | — | — | **2,703.58 ms** (3,699 bonds/sec) |
+| **Concurrent 8-Thread (8,000 reqs)** | 1,452.83 µs | 7,065.79 µs | 13,539.21 µs | **2,217.68 ms** (3,607 reqs/sec) |
 
 ## 13. Known Limitations
 
 - **Market Data Persistence**: `InMemoryMarketDataRepository` is in-memory; production deployment should back `MarketDataSnapshotProvider` with PostgreSQL or Redis.
 - **Curves**: `BenchmarkYieldCurve` uses piecewise-linear interpolation; cubic spline / Nelson-Siegel-Svensson fitting is not implemented.
 - **Instruments**: Fixed-rate and zero-coupon bullet/equal-principal bonds only (no FRNs, callables, or sinking-fund schedules with custom schedules).
+- **Framework support**: The assignment asks for Spring Boot 3.x. This project uses 3.5.16, the final 3.x OSS release; production support beyond it needs a supported upgrade path or vendor support.
+- **Deployment verification**: Live PostgreSQL and Docker builds were not verified in this environment.
 
 ## 14. Scalability Analysis
 
-- **Current Bottleneck at 10x Load**: Generating `CashFlowSchedule` per request allocates `LocalDate` and `BigDecimal` objects, and `BigDecimalMath.pow` executes ~35–40 `BigDecimal` multiplications/divisions per cash flow.
-- **10x Remediation**:
-  1. Cache immutable `CashFlowSchedule` instances keyed by bond term-sheet hash (already supported by `BondPricingEngine.price(bond, yield, schedule)`, which eliminates schedule regeneration).
-  2. Batch-insert `ValuationAuditEntity` asynchronously via a bounded queue or JDBC batching (`hibernate.jdbc.batch_size=50`).
-  3. Partition portfolio pricing across worker threads (`parallelStream` or bounded `ForkJoinPool`) since all domain calculators are stateless and immutable.
+- **Measured baseline**: 1,088 bonds/sec sequential and 3,699/sec on the 8-thread parallel harness (10,000 identical term sheets). No CPU profile was captured, so these results do not prove a specific bottleneck.
+- **10x investigation/remediation**: Profile schedule generation, coupon-period time mapping, and `BigDecimalMath.pow`; cache immutable schedules/time maps by complete term-sheet key; batch audit persistence; and use a bounded worker pool. Keep irregular-date discounting exact and benchmark any regular-period recurrence separately.

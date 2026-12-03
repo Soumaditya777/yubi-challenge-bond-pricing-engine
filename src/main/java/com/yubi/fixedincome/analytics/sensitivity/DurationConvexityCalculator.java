@@ -53,12 +53,14 @@ public final class DurationConvexityCalculator {
         int freq = bond.getEffectiveCompoundingFrequency();
         BigDecimal freqDec = BigDecimal.valueOf(freq);
         BigDecimal invFreq = BigDecimal.ONE.divide(freqDec, PrecisionPolicy.INTERMEDIATE_MC);
+        List<BigDecimal> discountFactors = pricingEngine.discountFactors(bond, marketYield, schedule);
+        List<BigDecimal> times = pricingEngine.timesInYears(bond, schedule);
 
         for (int i = 0; i < futureFlows.size(); i++) {
             CashFlow cf = futureFlows.get(i);
-            BigDecimal df = pricingEngine.discountFactor(bond, marketYield, cf, i, schedule);
+            BigDecimal df = discountFactors.get(i);
             BigDecimal pv = cf.totalAmount().multiply(df, PrecisionPolicy.INTERMEDIATE_MC);
-            BigDecimal t = pricingEngine.timeInYears(bond, cf, i, schedule);
+            BigDecimal t = times.get(i);
 
             dirtyPrice = dirtyPrice.add(pv, PrecisionPolicy.INTERMEDIATE_MC);
             weightedTime = weightedTime.add(t.multiply(pv, PrecisionPolicy.INTERMEDIATE_MC),
@@ -118,11 +120,13 @@ public final class DurationConvexityCalculator {
     public BigDecimal rawPriceDerivative(Bond bond, BigDecimal marketYield, CashFlowSchedule schedule) {
         List<CashFlow> futureFlows = schedule.futureCashFlows();
         BigDecimal weightedTime = BigDecimal.ZERO;
+        List<BigDecimal> discountFactors = pricingEngine.discountFactors(bond, marketYield, schedule);
+        List<BigDecimal> times = pricingEngine.timesInYears(bond, schedule);
         for (int i = 0; i < futureFlows.size(); i++) {
             CashFlow cf = futureFlows.get(i);
-            BigDecimal df = pricingEngine.discountFactor(bond, marketYield, cf, i, schedule);
+            BigDecimal df = discountFactors.get(i);
             BigDecimal pv = cf.totalAmount().multiply(df, PrecisionPolicy.INTERMEDIATE_MC);
-            BigDecimal t = pricingEngine.timeInYears(bond, cf, i, schedule);
+            BigDecimal t = times.get(i);
             weightedTime = weightedTime.add(t.multiply(pv, PrecisionPolicy.INTERMEDIATE_MC),
                     PrecisionPolicy.INTERMEDIATE_MC);
         }
