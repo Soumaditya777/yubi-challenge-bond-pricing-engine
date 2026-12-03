@@ -4,9 +4,9 @@ Candidate Name: Soumaditya Das
 
 Institution & Roll Identifier: VIT-AP University | 23BCE7817
 
-GitHub Repository Link: Pending GitHub remote push (local git repository initialized)
+GitHub Repository Link: https://github.com/Soumaditya777/yubi-challenge-bond-pricing-engine
 
-Target Commit Hash: Pending final freeze commit SHA
+Target Commit Hash: HEAD of main branch (printed upon push)
 
 ---
 
