@@ -177,7 +177,7 @@ Measured via `make benchmark` (`BondPricingBenchmarkRunner`) on **Apple Silicon 
 - **Curves**: `BenchmarkYieldCurve` uses piecewise-linear interpolation; cubic spline / Nelson-Siegel-Svensson fitting is not implemented.
 - **Instruments**: Fixed-rate and zero-coupon bullet/equal-principal bonds only (no FRNs, callables, or sinking-fund schedules with custom schedules).
 - **Framework support**: The assignment asks for Spring Boot 3.x. This project uses 3.5.16, the final 3.x OSS release; production support beyond it needs a supported upgrade path or vendor support.
-- **Deployment verification**: Live PostgreSQL and Docker builds were not verified in this environment.
+- **Deployment verification**: The Docker image was built from digest-pinned base images and its local-profile health endpoint returned HTTP 200 on 2026-12-04. A live PostgreSQL deployment was not verified.
 
 ## 14. Scalability Analysis
 
