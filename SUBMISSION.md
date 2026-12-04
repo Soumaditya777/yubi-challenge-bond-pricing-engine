@@ -6,7 +6,7 @@ Institution & Roll Identifier: VIT-AP University | 23BCE7817
 
 GitHub Repository Link: https://github.com/Soumaditya777/yubi-challenge-bond-pricing-engine
 
-Target Commit Hash: Final frozen SHA supplied with the repository link
+Target Commit Hash: Provide the exact SHA from `git rev-parse HEAD` with the repository URL at submission time; freeze this commit before the deadline.
 
 ---
 
